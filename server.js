@@ -163,8 +163,10 @@ if (process.argv.includes('--phone')) {
     const port = Number(PORT) + 1, door = gate();
     const hosts = new Set(addresses.map((a) => `${a}:${port}`));
     const trusted = (req) => hosts.has(req.headers.host) && (!req.headers.origin || req.headers.origin === `https://${req.headers.host}`);
-    const tls = certificate(path.join(ROOT, 'cert'), addresses);
-    for (const address of addresses) {
+    let tls;
+    try { tls = certificate(path.join(ROOT, 'cert'), addresses); }
+    catch { console.error('โหมดมือถือต้องใช้ openssl ติดตั้ง Git for Windows จาก https://git-scm.com แล้วเปิดใหม่'); }
+    for (const address of tls ? addresses : []) {
       const phone = https.createServer(tls, async (req, res) => {
         try {
           if (!trusted(req)) throw fail(403, 'ไม่อนุญาต');
