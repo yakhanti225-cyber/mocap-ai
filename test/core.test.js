@@ -142,3 +142,36 @@ test('BVH fingers point where the captured fingers point', () => {
     worst = Math.max(worst, Math.acos(Math.min(1, dot(got, want))) * 180 / Math.PI); }
   assert.ok(worst < 1.5, `worst ${worst}`); assert.ok(!toBVH(squats(1)).includes('LeftHandIndex1'));
 });
+
+test('own .obj model: parts are matched by name and turned to face the viewer', async () => {
+  const { parseObj, SIZES } = await import('../lib/rig.js');
+  let n = 0;
+  const part = (name, [x, y]) => { const base = n; n += 3; return `o ${name}\nv ${x} ${y} 0\nv ${x + 1} ${y} 0\nv ${x} ${y + 1} 0\nf ${base + 1} ${base + 2} ${base + 3}\n`; };
+  // Roblox faces -z, so the left arm sits toward -x
+  const at = { Head: [0, 4], Torso: [0, 2], 'Left Arm': [-2, 2], 'Right Arm': [2, 2], 'Left Leg': [-1, 0], 'Right Leg': [1, 0] };
+  const rig = parseObj(Object.keys(SIZES.r6).map((p) => part(p.replace(' ', '_'), at[p])).join('') + part('Hat', [0, 5]));
+  assert.equal(rig.type, 'r6');
+  assert.equal(rig.meshes.Head.faces.length, 2); // the hat rides on the head
+  assert.ok(rig.meshes['Left Arm'].faces[0][1][0] < 0); // turned around
+  n = 0;
+  assert.throws(() => parseObj(part('Cube', [0, 0])), /ไม่พบชิ้นส่วน/);
+});
+
+test('two cameras at right angles recover depth that one camera gets wrong', async () => {
+  const { Rig, alignRotation } = await import('../lib/fuse.js');
+  const body = Array.from({ length: 33 }, (_, j) => [Math.sin(j) * 0.4, (j - 16) * 0.05, Math.cos(j * 2) * 0.3]);
+  const turn = ([x, y, z]) => [z, y, -x]; // the second camera stands to the side
+  const R = alignRotation(body.map((p) => [turn(p), p]));
+  body.forEach((p) => turn(p).forEach((_, k) => assert.ok(Math.abs(R[k].reduce((s, m, i) => s + m * turn(p)[i], 0) - p[k]) < 1e-6)));
+  // each camera squashes its own depth to half
+  const see = (cam) => ({ t: 0, v: Array(33).fill(1), i: [], w: body.map((p) => { const q = cam(p); return [q[0], q[1], q[2] * 0.5]; }), root: null });
+  const rig = new Rig(); rig.add('a', 'a'); rig.add('b', 'b');
+  const push = (now) => { rig.push('a', see((p) => p), now); rig.push('b', see(turn), now); };
+  push(1000); assert.ok(rig.startCalibration(1000));
+  for (let n = 0; n < 10; n++) push(1000 + n * 33);
+  rig.cameras.get('b').R = null; assert.equal(rig.finishCalibration(), 1);
+  rig.cameras.get('b').R = R; // use the exact rotation, so only the merging is measured
+  push(2000);
+  const error = (w) => w.reduce((s, q, j) => s + Math.hypot(...q.map((x, k) => x - body[j][k])), 0) / 33;
+  assert.ok(error(rig.fuse(2000).w) < error(see((p) => p).w) / 3);
+});

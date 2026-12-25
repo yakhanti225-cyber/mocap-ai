@@ -1,10 +1,26 @@
 import { FilesetResolver, PoseLandmarker } from '/vendor/vision_bundle.mjs';
 import { Detail, Tracker } from '/extras.js';
+import { createAvatar } from '/avatar.js';
+import { SIZES, parseObj } from '/lib/rig.js';
 import { HAND_BONES, FINGER_TH, handState, describeDetail, fillGaps, isElongated } from '/lib/detail.js';
 import { BONES, L, ANGLES, ANGLE_VERTEX, PoseSmoother, computeAngles, describePose, estimateRoot, isJump, isSeen, buildAiText } from '/lib/pose.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d'), stage = $('stage');
+const avatar = createAvatar($('avatar')), showAvatar = avatar.show;
+let ownRig = null;
+const pickRig = (value) => { avatar.use(value === 'own' ? ownRig : { type: value, sizes: SIZES[value], meshes: {} }); $('rig').value = value; try { if (value !== 'own') localStorage.setItem('rig', value); } catch { /* private window */ } };
+$('rig').onchange = () => pickRig($('rig').value);
+$('rig-load').onclick = () => $('rig-file').click();
+$('rig-file').onchange = async () => {
+  const file = $('rig-file').files[0]; $('rig-file').value = ''; if (!file) return;
+  try {
+    if (file.size > 20e6) throw new Error('ไฟล์ใหญ่เกิน 20 MB');
+    ownRig = parseObj(await file.text());
+    $('rig').querySelector('[value=own]').disabled = false; pickRig('own'); $('rig-note').textContent = `${file.name} (${ownRig.type.toUpperCase()})`;
+  } catch (e) { $('rig-note').textContent = e.message; }
+};
+try { if (localStorage.getItem('rig') === 'r6') pickRig('r6'); } catch { /* private window */ }
 const COLOR = { left: '#ff9f1c', right: '#38bdf8', mid: '#e9f0f2' };
 const MAX_MS = 10 * 60_000;
 
@@ -12,7 +28,7 @@ let mode = 'idle';            // idle | camera | file | image | replay
 let landmarker = null, loadedModel = null, stream = null, loopId = 0, lastDetectTs = 0;
 let recording = null;         // { start, frames, framesSeen, source }
 let lastRaw = null, clipName = '', counting = 0, unsaved = null, opened = null, replayTimer = 0;
-const smoother = new PoseSmoother(), detail = new Detail(), tracker = new Tracker();
+const smoother = new PoseSmoother(), depthSmoother = new PoseSmoother({ minCutoff: 0.6, beta: 0.3 }), detail = new Detail(), tracker = new Tracker();
 const PROP_COLORS = ['#ff48b0', '#96e63c', '#b482ff'], MAX_OBJECTS = 3;
 let detailOn = false, runs = 0, lastDetail = 0, detailRuns = 0, prep = null, marking = null; // prep: a clip or picture waiting to start. marking: { object, selection, still }
 const pending = new Set();
@@ -57,6 +73,7 @@ function detect(t, wanted = performance.now(), source = video) {
   for (let k = 0; k < 33; k++) { w.push(flat.slice(k * 3, k * 3 + 3).map(r4)); i.push(flat.slice(99 + k * 2, 101 + k * 2).map(r4)); }
   const v = img.map((p) => Math.round((p.visibility ?? 1) * 100) / 100);
   const root = estimateRoot(i, w, v, (source.videoWidth || source.width) / (source.videoHeight || source.height));
+  if (root) root[2] = depthSmoother.next([root[2]], t)[0];
   return { t: Math.round(t), w, v, i, root: root && root.map(r4) };
 }
 
@@ -65,6 +82,7 @@ function draw(f, w, h, mirrored, live = false) {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   ctx.clearRect(0, 0, w, h);
   drawObjects(f, w, h, mirrored, live);
+  showAvatar(f, mirrored);
   if (!f?.i) return;
   const u = Math.max(w, h) / 1280, at = (j) => [(mirrored ? 1 - f.i[j][0] : f.i[j][0]) * w, f.i[j][1] * h];
   const side = (a, b = a) => (a < 11 ? 'mid' : a % 2 !== b % 2 ? 'mid' : a % 2 ? 'left' : 'right');
@@ -150,7 +168,7 @@ function connect() {
 }
 function sendLive(frame, angles) {
   const now = performance.now();
-  if (ws?.readyState !== 1 || now - lastSend < 66 || ws.bufferedAmount > 2e5) return;
+  if (ws?.readyState !== 1 || now - lastSend < 33 || ws.bufferedAmount > 2e5) return;
   lastSend = now; ws.send(JSON.stringify({ type: 'pose', frame, angles, props: tracker.objects.map((o) => ({ name: o.name, long: !!o.long })), aspect: canvas.width / canvas.height }));
 }
 const stopLive = () => { if (ws?.readyState === 1) ws.send('{"type":"stop"}'); };
@@ -164,7 +182,7 @@ function setMode(m) {
   $('camera').textContent = m === 'camera' ? 'ปิดกล้อง' : 'เปิดกล้อง';
   $('record').disabled = true; $('record').textContent = 'บันทึก';
   $('photo').hidden = m !== 'image'; $('photo').classList.remove('still'); $('camera-info').hidden = true; $('empty-text').textContent = 'จับท่าทางจากอะไร';
-  ctx.clearRect(0, 0, canvas.width, canvas.height); smoother.reset(); hint(''); showAngles(null, true);
+  ctx.clearRect(0, 0, canvas.width, canvas.height); smoother.reset(); hint(''); showAngles(null, true); showAvatar(null);
 }
 function stopSource() {
   prep = null; clearObjects();
@@ -207,6 +225,7 @@ async function startCamera(chosen = '') {
     throw new Error({ NotAllowedError: /Electron|Claude/i.test(navigator.userAgent) ? `หน้าต่างนี้ใช้กล้องไม่ได้ เปิด http://127.0.0.1:${location.port} ใน Edge หรือ Chrome แทน` : 'เบราว์เซอร์ไม่ได้รับอนุญาตให้ใช้กล้อง กดไอคอนกล้องหรือแม่กุญแจที่แถบที่อยู่แล้วอนุญาต', NotFoundError: 'ไม่พบกล้อง ตรวจว่าเสียบกล้องแล้ว', NotReadableError: 'กล้องถูกโปรแกรมอื่นใช้อยู่ ปิดโปรแกรมนั้นก่อน', OverconstrainedError: 'ไม่พบกล้องที่เลือก เลือกกล้องอื่น' }[e.name] || `เปิดกล้องไม่ได้: ${e.message}`);
   }
   const mine = stream;
+  navigator.wakeLock?.request('screen').catch(() => {}); // keeps a phone's screen on while it films
   stream.getVideoTracks()[0].onended = guard(async () => { if (stream === mine) { await closeAll(); throw new Error('กล้องหลุดการเชื่อมต่อ'); } });
   video.srcObject = stream; await video.play();
   setMode('camera'); await loadModel(); await listCameras(); prepareDetail();
@@ -568,6 +587,25 @@ async function copy(textValue, button) {
   catch { const a = document.createElement('textarea'); a.value = textValue; (document.querySelector('dialog[open]') || document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); if (!ok) throw new Error('คัดลอกไม่ได้ เลือกข้อความแล้วกด Ctrl+C'); }
   const old = button.dataset.label ??= button.textContent; button.textContent = 'คัดลอกแล้ว'; setTimeout(() => { button.textContent = old; }, 1500);
 }
+
+// ---------- several cameras ----------
+let multiTimer = 0, multiBusy = false, recordingAll = false;
+function showMulti(s) {
+  recordingAll = s.recording != null;
+  $('multi-list').replaceChildren(...s.cameras.map((c) => { const li = document.createElement('li'); li.textContent = `${c.name}: ${!c.active ? 'ยังไม่เห็นคน' : c.ready ? (c.angle ? `พร้อม ทำมุม ${c.angle}°${c.angle < 30 ? ' (ชิดกันไป ควรห่างกว่านี้)' : ''}` : 'พร้อม (กล้องหลัก)') : 'เห็นคนแล้ว ยังไม่ได้ปรับตำแหน่ง'}`; return li; }));
+  $('multi-calibrate').disabled = s.calibrating || recordingAll;
+  $('multi-record').textContent = recordingAll ? `หยุดบันทึกรวม (${s.recording} วิ)` : 'บันทึกรวม';
+  $('multi-note').textContent = s.calibrating ? 'กำลังปรับ ขยับแขนขาช้าๆ' : '';
+  if (mode === 'idle') showAvatar(s.frame);
+}
+const multiCall = async (path, options) => showMulti(await (await api(path, options)).json());
+$('multi').ontoggle = () => {
+  clearInterval(multiTimer);
+  if (!$('multi').open) return;
+  multiTimer = setInterval(async () => { if (multiBusy) return; multiBusy = true; try { await multiCall('/api/multi'); } catch { /* the header already says the program stopped */ } multiBusy = false; }, 150);
+};
+$('multi-calibrate').onclick = guard(() => multiCall('/api/multi/calibrate', { method: 'POST' }));
+$('multi-record').onclick = guard(async () => { const stopping = recordingAll; await multiCall(`/api/multi/${stopping ? 'stop' : 'record'}`, { method: 'POST' }); if (stopping) await refresh(); });
 
 // ---------- wiring ----------
 $('camera').onclick = guard(() => (mode === 'camera' ? closeAll() : startCamera()));

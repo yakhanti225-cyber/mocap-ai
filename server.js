@@ -9,6 +9,7 @@ import { ROOT, DATA_DIR, PORT, createRecording, getRecording, listRecordings, re
 import { summarize, buildAiText, sampleFrames, framesToCsv, ANGLES } from './lib/pose.js';
 import { detailKinds } from './lib/detail.js';
 import { toBVH } from './lib/bvh.js';
+import { Rig } from './lib/fuse.js';
 import { lanAddresses, certificate, gate } from './lib/phone.js';
 
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
@@ -35,6 +36,32 @@ function liveState(historySeconds = 0) {
     capturing: !!live.producer && age < 1500, age_ms: age, stale: age > 1500, person_visible: !!last.frame, frame: last.frame, props: live.props, aspect: live.aspect,
     history: historySeconds > 0 ? live.frames.filter((x) => x.frame && x.at >= since).map((x) => x.frame) : [],
   };
+}
+
+// ---------- several cameras ----------
+const rig = new Rig();
+let cameraNumber = 0, take = null, calibrateTimer = null;
+const MAX_TAKE = 30 * 60 * 10; // ten minutes
+function rigState() {
+  const now = Date.now();
+  return {
+    cameras: [...rig.cameras.values()].map((c) => ({ name: c.name, active: !!c.frame && now - c.at < 1000, ready: !!c.R, angle: c.R ? Math.round(c.angle) : null })),
+    calibrating: !!rig.calibration, recording: take ? Math.round((now - take.start) / 1000) : null, frame: rig.fuse(now),
+  };
+}
+async function rigAction(action) {
+  const now = Date.now();
+  if (action === 'calibrate') {
+    if (!rig.startCalibration(now)) throw fail(400, 'ต้องมีกล้องอย่างน้อย 2 ตัวที่เห็นคนอยู่');
+    clearTimeout(calibrateTimer); calibrateTimer = setTimeout(() => rig.finishCalibration(), 6000);
+  } else if (action === 'record') {
+    if (rig.calibrated(now).length < 2) throw fail(400, 'ปรับตำแหน่งกล้องให้สำเร็จก่อน');
+    take = { start: now, frames: [] };
+  } else if (action === 'stop') {
+    const done = take; take = null;
+    if (!done?.frames.length) throw fail(400, 'ไม่มีเฟรมให้บันทึก');
+    await createRecording({ name: `หลายกล้อง ${new Date(done.start).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`, source: { kind: 'camera', width: done.width, height: done.height }, model: 'multi', durationMs: done.frames.at(-1).t, framesSeen: done.frames.length, frames: done.frames });
+  } else throw fail(404, 'ไม่มีคำสั่งนี้');
 }
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -64,6 +91,10 @@ async function api(req, res, url) {
   if (m === 'GET' && parts[0] === 'status') return json(res, 200, { app: 'mocap-ai', dataDir: DATA_DIR });
   if (m === 'GET' && parts[0] === 'live') return json(res, 200, liveState(Math.min(10, Math.max(0, Number(q.get('history')) || 0))));
   if (m === 'GET' && parts[0] === 'mcp-setup') return json(res, 200, mcpSetup());
+  if (parts[0] === 'multi') {
+    if (m === 'GET' && !parts[1]) return json(res, 200, rigState());
+    if (m === 'POST') { await rigAction(parts[1]); return json(res, 200, rigState()); }
+  }
   if (parts[0] === 'recordings') {
     const id = parts[1], what = parts[2];
     if (!id && m === 'GET') return json(res, 200, await listRecordings());
@@ -120,24 +151,37 @@ server.on('upgrade', (req, socket, head) => {
   const ok = HOSTS.has(req.headers.host) && (!origin || ORIGINS.has(origin));
   const wss = p === '/ws/capture' ? capture : p === '/ws/live' ? listeners : null;
   if (!ok || !wss) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
 listeners.on('connection', (ws) => ws.on('error', () => {}));
-capture.on('connection', (ws) => {
+capture.on('connection', (ws, from) => {
+  const local = /^(::1|127\.|::ffff:127\.)/.test(from?.socket.remoteAddress || '127.');
+  rig.add(ws, `${local ? 'คอม' : 'มือถือ'} ${++cameraNumber}`);
   ws.on('error', () => {});
-  ws.on('close', () => { if (live.producer === ws) live.producer = null; });
+  ws.on('close', () => { rig.remove(ws); if (live.producer === ws) live.producer = null; });
   ws.on('message', (data) => {
     let msg; try { msg = JSON.parse(data); } catch { return; }
-    if (msg.type === 'stop') { if (live.producer === ws) live.producer = null; return; }
+    if (msg.type === 'stop') { rig.push(ws, null, 0); if (live.producer === ws) live.producer = null; return; }
     if (msg.type !== 'pose') return;
+    const now = Date.now();
+    const f = msg.frame;
+    const usable = f && [f.w, f.v, f.i].every((x) => Array.isArray(x) && x.length === 33) && f.w.every((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+    rig.push(ws, usable ? f : null, now);
+    const merged = rig.fuse(now);
+    if (merged && take && take.frames.length < MAX_TAKE && now - take.start > (take.frames.at(-1)?.t ?? -40) + 30) {
+      const { cameras, p, ...frame } = merged;
+      take.width ??= Math.round((msg.aspect || 16 / 9) * 720); take.height ??= 720;
+      take.frames.push({ ...frame, t: now - take.start });
+    }
+    // with several cameras, listeners get the merged pose, or one camera if not lined up yet
+    if (live.producer && live.producer !== ws && rig.active(now).some(([id]) => id === live.producer) && !merged) return;
     live.producer = ws;
     live.props = Array.isArray(msg.props) ? msg.props.slice(0, 3).map((o) => ({ name: String(o?.name ?? '').slice(0, 60), long: !!o?.long })) : [];
     if (msg.aspect > 0) live.aspect = msg.aspect;
-    const now = Date.now();
-    live.frames.push({ at: now, frame: msg.frame ?? null });
+    live.frames.push({ at: now, frame: merged ?? msg.frame ?? null });
     while (live.frames[0].at < now - HISTORY_MS) live.frames.shift();
     if (listeners.clients.size) {
-      const out = JSON.stringify({ at: now, angles: msg.angles ?? null, props: live.props, frame: msg.frame ?? null });
+      const out = JSON.stringify({ at: now, angles: msg.angles ?? null, props: live.props, frame: merged ?? msg.frame ?? null });
       for (const c of listeners.clients) if (c.readyState === 1 && c.bufferedAmount < 1e6) c.send(out);
     }
   });
@@ -182,7 +226,7 @@ if (process.argv.includes('--phone')) {
       });
       phone.on('upgrade', (req, socket, head) => {
         if (!trusted(req) || !door.allowed(req) || req.url.split('?')[0] !== '/ws/capture') { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
-        capture.handleUpgrade(req, socket, head, (ws) => capture.emit('connection', ws));
+        capture.handleUpgrade(req, socket, head, (ws) => capture.emit('connection', ws, req));
       });
       phone.on('error', (e) => console.error(`เปิดโหมดมือถือที่ ${address}:${port} ไม่ได้: ${e.message}`));
       phone.listen(port, address, () => console.log(`\nมือถือ (Wi-Fi เดียวกัน): https://${address}:${port}/?k=${door.code}`));

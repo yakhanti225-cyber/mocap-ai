@@ -15,6 +15,7 @@
 </header>
 <main>
   <section class="capture" aria-label="จับท่าทาง">
+    <div class="compare">
     <div class="stage" id="stage">
       <video id="video" playsinline muted></video>
       <canvas id="photo" hidden></canvas>
@@ -29,6 +30,20 @@
       <p id="camera-info" class="camera-info" hidden></p>
       <p id="hint" class="hint" role="status" hidden></p>
     </div>
+
+    <figure class="avatar"><canvas id="avatar" aria-label="ตัวละครบล็อกที่ขยับตามท่า ลากเพื่อหมุนดู"></canvas><figcaption><select id="rig" aria-label="แบบตัวละคร"><option value="r15">R15</option><option value="r6">R6</option><option value="own" disabled>โมเดลของฉัน</option></select> <button id="rig-load" class="quiet">ใส่โมเดล (.obj)</button><input id="rig-file" type="file" accept=".obj" hidden><span id="rig-note" role="status">ลากเพื่อหมุน</span></figcaption></figure>
+    </div>
+
+    <details id="multi" class="multi">
+      <summary>หลายกล้อง (จับระยะลึกให้แม่นขึ้น)</summary>
+      <ol>
+        <li>เปิดกล้องในมือถือหรือคอมอย่างน้อย 2 เครื่อง ตั้งให้อยู่กับที่ ห่างกันเป็นมุมประมาณ 60–90 องศา และเห็นทั้งตัว</li>
+        <li>ยืนตรงกลาง กด "ปรับตำแหน่งกล้อง" แล้วค่อยๆ ขยับแขนขา 6 วินาที</li>
+        <li>กด "บันทึกรวม" ถ้าย้ายกล้องต้องปรับตำแหน่งใหม่</li>
+      </ol>
+      <ul id="multi-list"></ul>
+      <button id="multi-calibrate">ปรับตำแหน่งกล้อง</button> <button id="multi-record" class="record">บันทึกรวม</button> <span id="multi-note" role="status"></span>
+    </details>
 
     <div class="controls" id="live-controls">
       <button id="camera">เปิดกล้อง</button>

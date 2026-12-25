@@ -101,3 +101,15 @@ h2.next { margin-top: 16px; }
 
 .camera-info { max-width: calc(100% - 150px); }
 #mark-name { margin-left: 6px; }
+
+.compare { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.avatar { position: relative; margin: 0; min-height: 260px; background: var(--stage); border-radius: 6px; overflow: hidden; }
+.avatar canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.avatar figcaption { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: #dbe7ea; font-size: 13px; pointer-events: none; }
+.avatar figcaption select, .avatar figcaption button { pointer-events: auto; font-size: 13px; padding: 2px 8px; min-height: 0; }
+.avatar figcaption button.quiet { color: #dbe7ea; border-color: #dbe7ea80; }
+#rig-note { flex-basis: 100%; }
+@media (max-width: 800px) { .compare { grid-template-columns: minmax(0, 1fr); } .avatar { height: 320px; } }
+.avatar figcaption select { color: #12262f; background: #fff; }
+.multi { margin: 4px 0; padding: 8px 12px; background: var(--panel); border-radius: 6px; font-size: 14px; }
+.multi summary { cursor: pointer; font-weight: 600; }
