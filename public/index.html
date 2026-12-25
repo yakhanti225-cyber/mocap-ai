@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mocap AI</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <h1>Mocap AI</h1>
+  <p id="link-state" role="status"></p>
+  <button id="open-connect" class="quiet">เชื่อมต่อ AI</button>
+</header>
+<main>
+  <section class="capture" aria-label="จับท่าทาง">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="photo" hidden></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="empty" class="empty">
+        <div><p id="empty-text">จับท่าทางจากอะไร</p>
+        <div class="starts"><button id="big-camera">เปิดกล้อง</button><button id="big-file">เลือกรูปหรือวิดีโอ</button></div>
+        <p class="small">ให้เห็นทั้งตัวตั้งแต่ศีรษะถึงเท้า หรือลากไฟล์มาวางตรงนี้</p></div>
+      </div>
+      <div id="countdown" class="countdown" hidden></div>
+      <div id="rec-badge" class="rec-badge" hidden><span></span><b id="rec-time">0.0</b></div>
+      <p id="camera-info" class="camera-info" hidden></p>
+      <p id="hint" class="hint" role="status" hidden></p>
+    </div>
+
+    <div class="controls" id="live-controls">
+      <button id="camera">เปิดกล้อง</button>
+      <button id="record" class="record" disabled>บันทึก</button>
+      <button id="mark" class="quiet" disabled>มาร์คอุปกรณ์</button>
+      <button id="pick-file" class="quiet">เลือกรูปหรือวิดีโอ</button>
+      <input id="file" type="file" accept="video/*,image/*" hidden>
+      <span class="gap"></span>
+      <label>กล้อง <select id="device"><option value="">ค่าเริ่มต้น</option></select></label>
+      <label>นับถอยหลัง <select id="delay"><option value="0">ไม่นับ</option><option value="3" selected>3 วิ</option><option value="5">5 วิ</option><option value="10">10 วิ</option></select></label>
+      <label>หยุดเอง <select id="limit"><option value="0" selected>กดหยุดเอง</option><option value="5">5 วิ</option><option value="10">10 วิ</option><option value="30">30 วิ</option><option value="60">1 นาที</option></select></label>
+      <label>ความแม่น <select id="model"><option value="full" selected>ปกติ</option><option value="heavy">สูง (ช้ากว่า)</option></select></label>
+      <label>จับ <select id="detail"><option value="full" selected>ตัว นิ้ว ใบหน้า</option><option value="hands">ตัว นิ้ว</option><option value="off">ตัวอย่างเดียว</option></select></label>
+    </div>
+    <div class="controls" id="prep-controls" hidden>
+      <button id="prep-start">เริ่มจับท่า</button>
+      <button id="mark-clip" class="quiet">มาร์คอุปกรณ์</button>
+      <input id="prep-seek" type="range" min="0" max="0" value="0" aria-label="เลื่อนหาภาพที่เห็นอุปกรณ์ชัด">
+      <output id="prep-time">0.0</output>
+      <button id="prep-close" class="quiet">ปิด</button>
+    </div>
+    <div class="controls" id="mark-controls" hidden>
+      <label>ชื่ออุปกรณ์ <input id="mark-name" maxlength="60" autocomplete="off"></label>
+      <button id="mark-use" disabled>ใช้ชิ้นนี้</button>
+      <button id="mark-again" class="quiet">ถ่ายภาพใหม่</button>
+      <button id="mark-cancel" class="quiet">ยกเลิก</button>
+    </div>
+    <ul id="objects" class="objects" aria-label="อุปกรณ์ที่มาร์คไว้" hidden></ul>
+    <div class="controls" id="replay-controls" hidden>
+      <button id="play">เล่น</button>
+      <input id="seek" type="range" min="0" max="0" value="0" aria-label="ตำแหน่งเวลา">
+      <output id="seek-time">0.0</output>
+      <button id="close-replay" class="quiet">ปิด</button>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div id="unsaved" class="error" hidden>บันทึกลงเครื่องไม่สำเร็จ ข้อมูลยังอยู่ในหน้านี้ <button id="retry-save" class="quiet">ลองบันทึกอีกครั้ง</button></div>
+
+    <section class="library" aria-labelledby="lib-title">
+      <h2 id="lib-title">ท่าที่บันทึกไว้</h2>
+      <ul id="recordings"></ul>
+    </section>
+  </section>
+
+  <aside>
+    <section>
+      <h2>มุมข้อต่อ</h2>
+      <div class="sides" aria-hidden="true"><span class="l">ซ้าย</span><span class="r">ขวา</span></div>
+      <div id="bars"></div>
+      <h2 class="next">นิ้วงอ</h2>
+      <div id="finger-bars"></div>
+      <p id="pose-text" class="pose-text">ยังไม่เห็นคนในภาพ</p>
+    </section>
+    <section id="send" hidden>
+      <h2 id="send-title">ส่งให้ AI</h2>
+      <label class="stack" for="question">อยากให้ AI ทำอะไรกับท่านี้</label>
+      <textarea id="question" rows="2" placeholder="ช่วยวิเคราะห์การเคลื่อนไหวนี้ และบอกว่าควรปรับอะไร"></textarea>
+      <div class="row"><button id="copy">คัดลอกให้ AI</button><button id="save-txt" class="quiet">บันทึกเป็น .txt</button></div>
+      <details open><summary>ข้อความที่ AI จะได้รับ</summary><pre id="preview" tabindex="0"></pre></details>
+      <p class="files">ไฟล์สำหรับโปรแกรมอื่น: <a id="dl-bvh">BVH (3D)</a> <a id="dl-csv">CSV</a> <a id="dl-json">JSON</a></p>
+    </section>
+  </aside>
+</main>
+
+<dialog id="connect">
+  <h2>เชื่อมต่อ AI</h2>
+  <p><b>ทุก AI:</b> เลือกท่าที่บันทึกไว้ กด "คัดลอกให้ AI" แล้ววางในแชต</p>
+  <p><b>AI ที่รองรับ MCP</b> เช่น Claude Desktop: AI เปิดดูท่าสดและท่าที่บันทึกไว้ได้เอง นำข้อความนี้ใส่ในไฟล์ตั้งค่า MCP แล้วเปิดแอปนั้นใหม่</p>
+  <pre id="mcp-config" tabindex="0"></pre>
+  <button id="copy-config">คัดลอกการตั้งค่า</button>
+  <p>ถ้าใช้ Claude Code ในเทอร์มินัล ใช้คำสั่งนี้แทน</p>
+  <pre id="mcp-cli" tabindex="0"></pre>
+  <button id="copy-cli" class="quiet">คัดลอกคำสั่ง</button>
+  <p class="note">ถ้าไฟล์ตั้งค่ามี mcpServers อยู่แล้ว ให้เพิ่มเฉพาะส่วน "mocap-ai" เข้าไป ถ้าย้ายโฟลเดอร์โปรแกรม ต้องคัดลอกการตั้งค่าใหม่</p>
+  <form method="dialog"><button class="quiet">ปิด</button></form>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "mocap-ai",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Webcam motion capture that hands readable motion data to AI",
+  "scripts": {
+    "start": "node server.js",
+    "mcp": "node mcp.js",
+    "check-mcp": "node test/mcp-check.mjs",
+    "test": "node --test test/core.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  }
+}
