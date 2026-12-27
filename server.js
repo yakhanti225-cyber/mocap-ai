@@ -88,6 +88,10 @@ function mcpSetup() {
 
 async function api(req, res, url) {
   const parts = url.pathname.split('/').slice(2), q = url.searchParams, m = req.method;
+  if (m === 'GET' && parts[0] === 'phone') {
+    if (req.socket.encrypted) throw fail(403, 'ใช้ได้บนคอมเท่านั้น');
+    return json(res, 200, { links: phoneLinks, error: phoneError, enabled: process.argv.includes('--phone') });
+  }
   if (m === 'GET' && parts[0] === 'status') return json(res, 200, { app: 'mocap-ai', dataDir: DATA_DIR });
   if (m === 'GET' && parts[0] === 'live') return json(res, 200, liveState(Math.min(10, Math.max(0, Number(q.get('history')) || 0))));
   if (m === 'GET' && parts[0] === 'mcp-setup') return json(res, 200, mcpSetup());
@@ -187,6 +191,8 @@ capture.on('connection', (ws, from) => {
   });
 });
 
+const phoneLinks = [];
+let phoneError = '';
 const openPage = () => { if (process.argv.includes('--open') && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', HOME], { detached: true, stdio: 'ignore' }).unref(); };
 server.on('error', async (e) => {
   if (e.code === 'EADDRINUSE') {
@@ -202,14 +208,14 @@ server.listen(PORT, '127.0.0.1', () => { console.log(`Mocap AI: ${HOME}\nปิ�
 // ---------- phone mode (--phone) ----------
 if (process.argv.includes('--phone')) {
   const addresses = lanAddresses();
-  if (!addresses.length) console.error('ไม่พบเครือข่ายในบ้าน ต่อ Wi-Fi หรือสาย LAN ก่อน');
+  if (!addresses.length) console.error(phoneError = 'ไม่พบเครือข่ายในบ้าน ต่อ Wi-Fi หรือสาย LAN ก่อน');
   else {
     const port = Number(PORT) + 1, door = gate();
     const hosts = new Set(addresses.map((a) => `${a}:${port}`));
     const trusted = (req) => hosts.has(req.headers.host) && (!req.headers.origin || req.headers.origin === `https://${req.headers.host}`);
     let tls;
     try { tls = certificate(path.join(ROOT, 'cert'), addresses); }
-    catch { console.error('โหมดมือถือต้องใช้ openssl ติดตั้ง Git for Windows จาก https://git-scm.com แล้วเปิดใหม่'); }
+    catch (e) { console.error(phoneError = 'สร้าง HTTPS ไม่สำเร็จ: ' + e.message + ' — ตรวจสอบ Git for Windows / OpenSSL'); }
     for (const address of tls ? addresses : []) {
       const phone = https.createServer(tls, async (req, res) => {
         try {
@@ -228,8 +234,13 @@ if (process.argv.includes('--phone')) {
         if (!trusted(req) || !door.allowed(req) || req.url.split('?')[0] !== '/ws/capture') { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
         capture.handleUpgrade(req, socket, head, (ws) => capture.emit('connection', ws, req));
       });
-      phone.on('error', (e) => console.error(`เปิดโหมดมือถือที่ ${address}:${port} ไม่ได้: ${e.message}`));
-      phone.listen(port, address, () => console.log(`\nมือถือ (Wi-Fi เดียวกัน): https://${address}:${port}/?k=${door.code}`));
+      phone.on('error', (e) => console.error(phoneError = `เปิดโหมดมือถือที่ ${address}:${port} ไม่ได้: ${e.message}`));
+      phone.listen(port, address, () => {
+        const link = `https://${address}:${port}/?k=${door.code}`;
+        phoneLinks.push(link);
+        phoneLinks.sort((a, b) => addresses.indexOf(new URL(a).hostname) - addresses.indexOf(new URL(b).hostname));
+        console.log(`\nมือถือ (Wi-Fi เดียวกัน): ${link}`);
+      });
     }
   }
 }
