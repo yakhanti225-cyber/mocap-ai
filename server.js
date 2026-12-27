@@ -90,7 +90,12 @@ async function api(req, res, url) {
   const parts = url.pathname.split('/').slice(2), q = url.searchParams, m = req.method;
   if (m === 'GET' && parts[0] === 'phone') {
     if (req.socket.encrypted) throw fail(403, 'ใช้ได้บนคอมเท่านั้น');
-    return json(res, 200, { links: phoneLinks, error: phoneError, enabled: process.argv.includes('--phone') });
+    let qr = [];
+    try {
+      const encoder = (await import('qrcode')).default;
+      qr = await Promise.all(phoneLinks.map(link => encoder.toDataURL(link, { width: 256, margin: 4, errorCorrectionLevel: 'M' })));
+    } catch { /* manual links remain available */ }
+    return json(res, 200, { links: phoneLinks, qr, error: phoneError, enabled: process.argv.includes('--phone') });
   }
   if (m === 'GET' && parts[0] === 'status') return json(res, 200, { app: 'mocap-ai', dataDir: DATA_DIR });
   if (m === 'GET' && parts[0] === 'live') return json(res, 200, liveState(Math.min(10, Math.max(0, Number(q.get('history')) || 0))));
