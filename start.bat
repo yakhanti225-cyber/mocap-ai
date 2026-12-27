@@ -16,5 +16,5 @@ if not exist "node_modules\@mediapipe\tasks-vision" (
     exit /b 1
   )
 )
-node server.js --open
+node server.js --open --phone
 if errorlevel 1 pause
