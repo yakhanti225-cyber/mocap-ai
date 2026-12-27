@@ -32,8 +32,18 @@ jobs:
           Copy-Item node_modules stage -Recurse
           Copy-Item (Get-Command node.exe).Source stage/node.exe
           $git = Join-Path $env:ProgramFiles 'Git'
-          Copy-Item "$git\mingw64\bin" stage/openssl-bin -Recurse
-          if (!(Test-Path stage/openssl-bin/openssl.exe)) { throw 'OpenSSL missing' }
+          $ssl = @("$git\mingw64\bin\openssl.exe", "$git\usr\bin\openssl.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$ssl) { $ssl = (Get-Command openssl.exe -ErrorAction SilentlyContinue).Source }
+          if (!$ssl) { throw 'OpenSSL missing on runner' }
+          New-Item -ItemType Directory -Force stage/openssl-bin | Out-Null
+          Copy-Item $ssl stage/openssl-bin/openssl.exe
+          foreach ($dir in @("$git\mingw64\bin", "$git\usr\bin", (Split-Path $ssl))) {
+            if (Test-Path $dir) { Get-ChildItem $dir -Filter '*.dll' | Copy-Item -Destination stage/openssl-bin -Force }
+          }
+          & ./stage/openssl-bin/openssl.exe version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./stage/openssl-bin/openssl.exe req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$env:RUNNER_TEMP\mocap-key.pem" -out "$env:RUNNER_TEMP\mocap-cert.pem" -subj /CN=mocap-test -addext subjectAltName=IP:127.0.0.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $launcher = '@echo off' + "`r`n" + 'cd /d "%~dp0"' + "`r`n" + 'set "PATH=%~dp0openssl-bin;%PATH%"' + "`r`n" + '"%~dp0node.exe" server.js --open --phone' + "`r`n" + 'pause'
           Set-Content stage/launch.cmd $launcher -Encoding ascii
       - shell: pwsh
