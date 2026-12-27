@@ -16,5 +16,9 @@ if not exist "node_modules\@mediapipe\tasks-vision" (
     exit /b 1
   )
 )
+if not exist "node_modules\qrcode\package.json" (
+  call npm.cmd install --no-save --package-lock=false qrcode@1.5.4
+  if errorlevel 1 echo QR library unavailable. Manual pairing remains available.
+)
 node server.js --open --phone
 if errorlevel 1 pause
