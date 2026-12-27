@@ -40,11 +40,13 @@ jobs:
           foreach ($dir in @("$git\mingw64\bin", "$git\usr\bin", (Split-Path $ssl))) {
             if (Test-Path $dir) { Get-ChildItem $dir -Filter '*.dll' | Copy-Item -Destination stage/openssl-bin -Force }
           }
+          Set-Content stage/openssl-bin/openssl.cnf "[req]`ndistinguished_name = req_dn`n[req_dn]" -Encoding ascii
+          $env:OPENSSL_CONF = (Resolve-Path stage/openssl-bin/openssl.cnf).Path
           & ./stage/openssl-bin/openssl.exe version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & ./stage/openssl-bin/openssl.exe req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$env:RUNNER_TEMP\mocap-key.pem" -out "$env:RUNNER_TEMP\mocap-cert.pem" -subj /CN=mocap-test -addext subjectAltName=IP:127.0.0.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $launcher = '@echo off' + "`r`n" + 'cd /d "%~dp0"' + "`r`n" + 'set "PATH=%~dp0openssl-bin;%PATH%"' + "`r`n" + '"%~dp0node.exe" server.js --open --phone' + "`r`n" + 'pause'
+          $launcher = '@echo off' + "`r`n" + 'cd /d "%~dp0"' + "`r`n" + 'set "PATH=%~dp0openssl-bin;%PATH%"' + "`r`n" + 'set "OPENSSL_CONF=%~dp0openssl-bin\openssl.cnf"' + "`r`n" + '"%~dp0node.exe" server.js --open --phone' + "`r`n" + 'pause'
           Set-Content stage/launch.cmd $launcher -Encoding ascii
       - shell: pwsh
         run: |
