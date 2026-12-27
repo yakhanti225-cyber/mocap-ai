@@ -11,6 +11,7 @@
 <header>
   <h1>Mocap AI</h1>
   <p id="link-state" role="status"></p>
+  <button id="phone-open" hidden>เชื่อมมือถือ</button>
   <button id="open-connect" class="quiet">เชื่อมต่อ AI</button>
 </header>
 <main>
@@ -119,6 +120,8 @@
   <p class="note">ถ้าไฟล์ตั้งค่ามี mcpServers อยู่แล้ว ให้เพิ่มเฉพาะส่วน "mocap-ai" เข้าไป ถ้าย้ายโฟลเดอร์โปรแกรม ต้องคัดลอกการตั้งค่าใหม่</p>
   <form method="dialog"><button class="quiet">ปิด</button></form>
 </dialog>
+<dialog id="phone-dialog"><h2>เชื่อมกล้องมือถือ</h2><p id="phone-status" role="status"></p><div id="phone-links"></div><p>ต่อ Wi-Fi เดียวกับคอม เปิดลิงก์บนมือถือ แล้วอนุญาตกล้อง หากเข้าไม่ได้ ให้ตรวจสอบ Windows Firewall (Private network), VPN และการแยกอุปกรณ์ในเราเตอร์ หากมือถือไม่เชื่อถือ HTTPS อาจต้องติดตั้งใบรับรองที่เชื่อถือได้ก่อน</p><button id="phone-refresh">ตรวจสอบอีกครั้ง</button> <button id="phone-close">ปิด</button></dialog>
+<script type="module" src="/phone-ui.js"></script>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
