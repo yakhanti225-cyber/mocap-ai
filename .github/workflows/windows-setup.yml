@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/windows-setup.yml'
+      - 'installer.iss'
 jobs:
   build:
     runs-on: windows-latest
