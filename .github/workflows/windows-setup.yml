@@ -1,0 +1,48 @@
+name: Windows Setup
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/windows-setup.yml'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm install --no-save --package-lock=false qrcode@1.5.4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force stage | Out-Null
+          git ls-files | ForEach-Object {
+            if ($_ -notlike '.github/*' -and (Test-Path -LiteralPath $_ -PathType Leaf)) {
+              $dest = Join-Path stage $_
+              New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+              Copy-Item -LiteralPath $_ -Destination $dest
+            }
+          }
+          Copy-Item node_modules stage -Recurse
+          Copy-Item (Get-Command node.exe).Source stage/node.exe
+          $git = Join-Path $env:ProgramFiles 'Git'
+          Copy-Item "$git\mingw64\bin" stage/openssl-bin -Recurse
+          if (!(Test-Path stage/openssl-bin/openssl.exe)) { throw 'OpenSSL missing' }
+          $launcher = '@echo off' + "`r`n" + 'cd /d "%~dp0"' + "`r`n" + 'set "PATH=%~dp0openssl-bin;%PATH%"' + "`r`n" + '"%~dp0node.exe" server.js --open --phone' + "`r`n" + 'pause'
+          Set-Content stage/launch.cmd $launcher -Encoding ascii
+      - shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mocap-AI-Setup
+          path: dist/Mocap-AI-Setup.exe
+          if-no-files-found: error
