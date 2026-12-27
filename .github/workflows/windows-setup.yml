@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/windows-setup.yml'
       - 'installer.iss'
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -59,3 +61,15 @@ jobs:
           name: Mocap-AI-Setup
           path: dist/Mocap-AI-Setup.exe
           if-no-files-found: error
+      - name: Publish Windows installer to Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.1.1 --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE -ne 0) {
+            gh release create v1.1.1 --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Mocap AI 1.1.1" --notes "Windows installer with bundled runtime and private LAN pairing option." --latest
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          gh release upload v1.1.1 dist/Mocap-AI-Setup.exe --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
